@@ -1,0 +1,19 @@
+{
+  "moving_average": {
+    "enabled": true,
+    "timeframes": {
+      "5m": true,
+      "15m": true,
+      "30m": true,
+      "1h": true,
+      "4h": true,
+      "1d": true
+    },
+    "fast_period": 50,
+    "slow_period": 200,
+    "fast_type": "SMA",
+    "slow_type": "SMA",
+    "close_column": "Close",
+    "ema_rma_warmup_multiplier": 3
+  }
+}
