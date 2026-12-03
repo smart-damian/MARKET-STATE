@@ -8,6 +8,24 @@ the market themselves. No Telegram, no alerts: just data.
 It is the sibling of [SMART-LAB-3](https://github.com/smart-damian/SMART-LAB-3) and uses
 the same maths (150-candle lookback, ATR 100, "within 2 ATR").
 
+## Moving-average trend filter
+
+The optional MA layer follows the configurable filter used by SMART-LAB-3. Its settings
+live in `config/ma.json`: fast/slow periods and types (SMA, EMA, WMA, RMA), a global
+switch, and an independent switch for each timeframe. The default is SMA 50/200 enabled
+on all six timeframes; set any timeframe to `false` to preserve its original ATR state.
+
+A bullish MA trend allows BUY and changes conflicting SELL states to NEUTRAL. A bearish
+trend allows SELL and changes conflicting BUY states to NEUTRAL. Equal averages change
+both directional states to NEUTRAL. If MA history is insufficient or its close data is
+unusable, the filter fails open: the original ATR state is retained and the MA status is
+reported as WARMING_UP or INVALID. SMA/WMA require their configured period; EMA/RMA use
+a configurable warm-up multiplier (default 3x the period). History is never fabricated
+and periods are never silently shortened.
+
+Edit `config/ma.json` before running, or supply another file with `--ma-config`.
+The scanner prints MA status, trend, and available/required candle counts per symbol.
+
 ## The state rule
 
 For one symbol on one timeframe:
@@ -104,17 +122,20 @@ HYPE32196-USD   NEUTRAL       97.9777     74.5919       87.85      4.209
 2. `scan.py` reads `symbols.csv`, drops tickers switched off in the database (`active = false`).
 3. `fetcher.py` downloads the candles from Yahoo in chunks of 50, with retries and timeouts.
    (Yahoo has no 4h candles, so 4h is built from 1h.)
-4. `levels.py` finds the most-defended high and low; `signals.py` computes ATR and the state.
-5. The results are saved: `levels` rows (upsert), then this timeframe's states through
+4. `levels.py` finds the most-defended high and low; `signals.py` computes ATR and the base state.
+5. `moving_average.py` optionally filters that state using the settings for the active timeframe.
+   Insufficient MA history bypasses the filter rather than suppressing the base state.
+6. The results are saved: `levels` rows (upsert), then this timeframe's states through
    `apply_scan()`; the 5m run also calls `apply_prices()`.
-6. The database recomputes `agree_signal` / `agree_count` and logs any flip in `signal_events`.
-7. The 1d run also deletes `signal_events` older than 30 days (`prune_signal_events()`).
+7. The database recomputes `agree_signal` / `agree_count` and logs any flip in `signal_events`.
+8. The 1d run also deletes `signal_events` older than 30 days (`prune_signal_events()`).
 
 | File | Job |
 |---|---|
 | `scan.py` | command line + the run (fetch, calculate, save) |
 | `fetcher.py` | Yahoo downloads (chunks, retries) |
-| `levels.py`, `signals.py`, `timeframes.py` | the maths and the settings table |
+| `levels.py`, `signals.py`, `timeframes.py`, `moving_average.py` | levels, ATR, MA filtering and timeframe settings |
+| `config/ma.json` | global MA settings and per-timeframe switches |
 | `supabase_client.py` | small HTTP client with timeouts and retries |
 | `symbols.csv` | the 200 symbols (ticker, broker name, class) |
 | `supabase/*.sql` | schema, seed, functions, pruning |
