@@ -33,6 +33,10 @@ class MovingAverageConfig:
         for timeframe, enabled in self.timeframes.items():
             if not isinstance(enabled, bool):
                 raise ValueError(f"timeframes.{timeframe} must be true or false")
+        object.__setattr__(
+            self, "timeframes",
+            {timeframe: self.timeframes.get(timeframe, True) for timeframe in VALID_TIMEFRAMES},
+        )
         for name, value, minimum in (
             ("fast_period", self.fast_period, 1),
             ("slow_period", self.slow_period, 2),
