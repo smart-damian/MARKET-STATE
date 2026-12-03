@@ -35,10 +35,12 @@ import pandas as pd
 from fetcher import FetchError, extract_symbol, fetch_ohlc
 from levels import analyze
 from signals import ATR_MULT, ATR_PERIOD, NEUTRAL, classify, compute_atr
+from moving_average import MAEvaluation, MovingAverageConfig, evaluate_moving_average, filter_state
 from supabase_client import SupabaseClient, SupabaseError
 from timeframes import TIMEFRAMES, Timeframe, get_timeframe, resample_ohlc
 
 DEFAULT_SYMBOLS = Path(__file__).resolve().parent / "symbols.csv"
+DEFAULT_MA_CONFIG = Path(__file__).resolve().parent / "config" / "ma.json"
 KEEP_DAYS = 30             # signal_events older than this are deleted
 PRUNE_TIMEFRAME = "1d"     # housekeeping runs once a day, with the daily scan
 
@@ -53,6 +55,12 @@ class Reading:
     last: float | None
     atr: float
     candle_ts: str | None      # time of the newest candle used (UTC, ISO format)
+    ma_status: str = "DISABLED"
+    ma_direction: str | None = None
+    ma_valid_candles: int = 0
+    ma_required_candles: int = 0
+    ma_fast_value: float | None = None
+    ma_slow_value: float | None = None
 
 
 def finite(x) -> float | None:
@@ -89,7 +97,8 @@ def candle_time(df: pd.DataFrame) -> str | None:
 
 
 def run_scan(tf: Timeframe, symbols: list[str], atr_period: int = ATR_PERIOD, mult: float = ATR_MULT,
-             fetch: Callable = fetch_ohlc) -> tuple[list[Reading], list[str]]:
+             fetch: Callable = fetch_ohlc,
+             ma_config: MovingAverageConfig | None = None) -> tuple[list[Reading], list[str]]:
     """Fetch and analyse every symbol for one timeframe. Returns (readings, skipped).
 
     `fetch` is a parameter so tests can pass a fake downloader (dependency injection).
@@ -108,11 +117,19 @@ def run_scan(tf: Timeframe, symbols: list[str], atr_period: int = ATR_PERIOD, mu
             # numbers describe the same stretch of market.
             atr = compute_atr(df.tail(tf.lookback), atr_period)
             result = analyze(symbol, df, tf.lookback)
+            ma_evaluation = (
+                evaluate_moving_average(df, ma_config, tf.name)
+                if ma_config is not None else MAEvaluation("DISABLED")
+            )
+            state = filter_state(classify(result, atr, mult), ma_evaluation)
         except ValueError:
             skipped.append(symbol)   # one bad ticker must not stop the others
             continue
-        readings.append(Reading(symbol, classify(result, atr, mult), result.high, result.low,
-                                result.last_close, atr, candle_time(df)))
+        readings.append(Reading(
+            symbol, state, result.high, result.low, result.last_close, atr, candle_time(df),
+            ma_evaluation.status, ma_evaluation.direction, ma_evaluation.valid_candles,
+            ma_evaluation.required_candles, ma_evaluation.fast_value, ma_evaluation.slow_value,
+        ))
     return readings, skipped
 
 
@@ -161,6 +178,22 @@ def prune_old_events(client, keep_days: int) -> int | None:
         return None
 
 
+
+def print_ma_report(tf: Timeframe, readings: list[Reading]) -> None:
+    """Show whether the MA layer filtered, bypassed, or is disabled per symbol."""
+    print(f"\nMOVING-AVERAGE FILTER {tf.name}")
+    print(f"{'TICKER':<16}{'STATUS':<13}{'TREND':<10}{'HISTORY':<14}{'FAST':>12}{'SLOW':>12}")
+    for r in readings:
+        history = (
+            f"{r.ma_valid_candles}/{r.ma_required_candles}"
+            if r.ma_status == "WARMING_UP" else "-"
+        )
+        fast = "-" if r.ma_fast_value is None else f"{r.ma_fast_value:.6g}"
+        slow = "-" if r.ma_slow_value is None else f"{r.ma_slow_value:.6g}"
+        trend = r.ma_direction or "-"
+        print(f"{r.ticker:<16}{r.ma_status:<13}{trend:<10}{history:<14}{fast:>12}{slow:>12}")
+
+
 def print_table(tf: Timeframe, readings: list[Reading], skipped: list[str], now: datetime) -> None:
     print(f"STATES {tf.name}  {now:%Y-%m-%d %H:%M} UTC")
     print(f"{'TICKER':<16}{'STATE':<9}{'HIGH':>12}{'LOW':>12}{'LAST':>12}{'ATR':>11}")
@@ -180,6 +213,8 @@ def main() -> int:
                         help=f"near a level = within this many ATRs (default {ATR_MULT:g})")
     parser.add_argument("--keep-days", type=int, default=KEEP_DAYS,
                         help=f"the 1d run deletes signal_events older than this (default {KEEP_DAYS})")
+    parser.add_argument("--ma-config", default=str(DEFAULT_MA_CONFIG),
+                        help="JSON file containing global and per-timeframe moving-average settings")
     parser.add_argument("--dry-run", action="store_true",
                         help="print the full table; read and write nothing in Supabase")
     args = parser.parse_args()
@@ -212,7 +247,10 @@ def main() -> int:
     started = time.time()
     print(f"[{tf.name}] fetching {len(symbols)} symbols ({tf.period} of {tf.interval} candles)...")
     try:
-        readings, skipped = run_scan(tf, symbols, args.atr_period, args.atr_mult)
+        ma_config = MovingAverageConfig.from_json(args.ma_config)
+        readings, skipped = run_scan(
+            tf, symbols, args.atr_period, args.atr_mult, ma_config=ma_config
+        )
     except FetchError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -227,11 +265,13 @@ def main() -> int:
           f"BUY {counts['BUY']}, SELL {counts['SELL']}, NEUTRAL {counts[NEUTRAL]}, skipped {len(skipped)}")
     if args.dry_run:
         print_table(tf, readings, skipped, now)
+        print_ma_report(tf, readings)
         if tf.name == "5m":
             vols = daily_volumes([r.ticker for r in readings])
             print(f"daily volume found for {sum(v is not None for v in vols.values())} of {len(vols)} symbols")
         print("(dry run: nothing written)")
         return 0
+    print_ma_report(tf, readings)
     if skipped:
         print(f"skipped (state and levels left unchanged): {', '.join(skipped)}")
 
