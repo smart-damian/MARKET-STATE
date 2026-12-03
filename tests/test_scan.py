@@ -8,6 +8,7 @@ import pytest
 
 import scan
 from helpers import buy_pattern, make_frame, sell_pattern
+from moving_average import MovingAverageConfig
 from timeframes import TIMEFRAMES, get_timeframe, resample_ohlc
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,3 +116,28 @@ def test_sql_functions_are_locked_down_and_workflow_has_guards():
         assert needle in wf
     # GitHub's own schedule is deliberately NOT used (comments may mention it, keys may not)
     assert not re.search(r"^\s*schedule:", wf, re.M)
+
+
+
+def test_ma_warmup_does_not_suppress_original_market_state():
+    cfg = MovingAverageConfig(fast_period=2, slow_period=200)
+    readings, skipped = scan.run_scan(
+        get_timeframe("5m"), ["AAA"], fetch=fake_fetch_factory(build_frame()), ma_config=cfg
+    )
+    assert not skipped
+    assert readings[0].ma_status == "WARMING_UP"
+    assert readings[0].ma_valid_candles < readings[0].ma_required_candles
+    assert readings[0].state == "BUY"
+
+
+def test_ma_can_be_disabled_for_one_timeframe():
+    cfg = MovingAverageConfig(
+        fast_period=2, slow_period=4,
+        timeframes={"5m": False, "1h": True},
+    )
+    readings, skipped = scan.run_scan(
+        get_timeframe("5m"), ["AAA"], fetch=fake_fetch_factory(build_frame()), ma_config=cfg
+    )
+    assert not skipped
+    assert readings[0].ma_status == "DISABLED"
+    assert readings[0].state == "BUY"
