@@ -117,10 +117,14 @@ def run_scan(tf: Timeframe, symbols: list[str], atr_period: int = ATR_PERIOD, mu
             # numbers describe the same stretch of market.
             atr = compute_atr(df.tail(tf.lookback), atr_period)
             result = analyze(symbol, df, tf.lookback)
-            ma_evaluation = (
-                evaluate_moving_average(df, ma_config, tf.name)
-                if ma_config is not None else MAEvaluation("DISABLED")
-            )
+            try:
+                ma_evaluation = (
+                    evaluate_moving_average(df, ma_config, tf.name)
+                    if ma_config is not None else MAEvaluation("DISABLED")
+                )
+            except (TypeError, ValueError, KeyError):
+                # MA data problems must never discard an otherwise valid ATR state.
+                ma_evaluation = MAEvaluation("INVALID")
             state = filter_state(classify(result, atr, mult), ma_evaluation)
         except ValueError:
             skipped.append(symbol)   # one bad ticker must not stop the others
@@ -254,6 +258,9 @@ def main() -> int:
     except FetchError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    except (OSError, ValueError) as exc:
+        print(f"Moving-average configuration error: {exc}", file=sys.stderr)
+        return 2
     if not readings:
         print("Error: no symbol produced usable data.", file=sys.stderr)
         return 1
