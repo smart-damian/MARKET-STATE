@@ -2,7 +2,7 @@
   "moving_average": {
     "enabled": true,
     "timeframes": {
-      "5m": true,
+      "5m": false,
       "15m": true,
       "30m": true,
       "1h": true,
