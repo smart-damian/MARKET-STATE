@@ -69,10 +69,27 @@ def test_network_errors_retry_then_fail_cleanly():
     assert len(s.calls) == 3
 
 
-def test_inactive_tickers():
+def test_sync_symbols_uses_one_atomic_rpc_and_rejects_empty_universe():
+    s = Session(Resp(200, data=3))
+    c = client(s)
+    rows = [
+        {"ticker": "AAA", "broker_name": "AAA", "asset_class": "stock"},
+        {"ticker": "BBB", "broker_name": "BBB", "asset_class": "crypto"},
+    ]
+    assert c.sync_symbols(rows) == 3
+    method, url, kw = s.calls[0]
+    assert method == "POST" and url == URL + "/rest/v1/rpc/sync_symbols"
+    assert kw["json"] == {"payload": rows}
+    with pytest.raises(ValueError, match="empty"):
+        c.sync_symbols([])
+
+
+def test_inactive_tickers_includes_manual_pauses_and_removed_universe_symbols():
     s = Session(Resp(200, data=[{"ticker": "AAA"}, {"ticker": "BBB"}]))
     assert client(s).inactive_tickers() == {"AAA", "BBB"}
-    assert s.calls[0][2]["params"] == {"select": "ticker", "active": "eq.false"}
+    assert s.calls[0][2]["params"] == {
+        "select": "ticker", "or": "(active.eq.false,in_universe.eq.false)"
+    }
 
 
 def test_url_must_be_https():
