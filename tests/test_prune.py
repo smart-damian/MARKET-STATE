@@ -17,6 +17,10 @@ class FakeClient:
         self.calls = []
         type(self).instances.append(self)
 
+    def sync_symbols(self, rows):
+        self.calls.append(("sync_symbols", len(rows)))
+        return len(rows)
+
     def inactive_tickers(self):
         return set()
 
