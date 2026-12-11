@@ -14,7 +14,7 @@ from moving_average import (
 
 @pytest.mark.parametrize(
     ("kind", "expected"),
-    [("SMA", 3.0), ("EMA", 3.5185185185185186), ("WMA", 11 / 3), ("RMA", 3.125)],
+    [("SMA", 3.5), ("EMA", 3.5185185185185186), ("WMA", 11 / 3), ("RMA", 3.125)],
 )
 def test_supported_moving_average_values(kind, expected):
     assert calculate_moving_average(pd.Series([1.0, 2.0, 3.0, 4.0]), 2, kind) == pytest.approx(expected)
