@@ -2,10 +2,8 @@
 -- Database functions the scanner calls. Run once AFTER schema.sql:
 -- Supabase dashboard > SQL Editor > New query > paste > Run. Safe to re-run.
 --
--- Why functions: a normal "upsert" of the symbols table would have to resend
--- broker_name and asset_class (they are NOT NULL), which would overwrite any
--- name you edited by hand in Supabase. These functions UPDATE only the columns
--- they own, in ONE request, so each timeframe's run touches only its own state.
+-- The scan functions update only their owned columns. Symbol metadata and
+-- universe membership are synchronized from symbols.csv by sync_symbols().
 -- =============================================================================
 
 -- A timeframe run: set that timeframe's state and "updated" time for many tickers.
