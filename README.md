@@ -46,8 +46,8 @@ timeframe, so "2 ATR" means the same thing for gold on 1d and EURUSD on 5m.
 
 | Table | What it holds | Who writes |
 |---|---|---|
-| `symbols` | one row per ticker: broker name, class, last price, daily volume, six `state_*` + `updated_*` columns, `agree_signal`, `agree_count` | scanner, through two functions |
-| `levels` | high, low, ATR, last price per ticker and timeframe (200 x 6 rows) | scanner |
+| `symbols` | one row per known ticker: broker name, class, universe membership, manual active switch, last price, six states and agreement | scanner, through database functions |
+| `levels` | high, low, ATR and last price per ticker and timeframe (six rows per current ticker) | scanner |
 | `signal_events` | one row each time a state or the agreement flips | the database itself (trigger) |
 
 * **Each timeframe's run updates only its own state columns.** Only the **5m run** updates
@@ -62,7 +62,9 @@ timeframe, so "2 ATR" means the same thing for gold on 1d and EURUSD on 5m.
   should subscribe to **INSERT** events only (`prune.sql` also makes Realtime announce
   inserts only, so cleanup deletes never cost messages). Subscribe with a filter (a
   timeframe or ticker) to receive fewer messages.
-* Apps use the public read-only key. Only the secret key can write.
+* Apps should filter `symbols` with `in_universe = true` and `active = true` to show
+  only currently configured and enabled tickers. Removed tickers remain queryable for
+  historical context. Apps use the public read-only key; only the secret key can write.
 
 ## Requirements
 
