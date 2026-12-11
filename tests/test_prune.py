@@ -64,6 +64,13 @@ def test_prune_old_events_failure_is_only_a_warning(capsys):
     assert "could not prune" in capsys.readouterr().err
 
 
+def test_scan_synchronizes_symbol_csv_before_writing_market_data(monkeypatch, tmp_path):
+    code, calls = run_main(monkeypatch, tmp_path, "1h")
+    assert code == 0
+    assert calls[0] == ("sync_symbols", 1)
+    assert any(call[0] == "apply_scan" for call in calls)
+
+
 def test_daily_run_prunes_with_default_30_days(monkeypatch, tmp_path):
     code, calls = run_main(monkeypatch, tmp_path, "1d")
     assert code == 0
