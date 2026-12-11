@@ -265,7 +265,7 @@ def main() -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 3
         if off:
-            print(f"{len(off)} symbol(s) switched off in the database: not scanned")
+            print(f"{len(off)} symbol(s) excluded (manually paused or absent from symbols.csv)")
             symbols = [s for s in symbols if s not in off]
 
     started = time.time()
