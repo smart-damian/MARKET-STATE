@@ -87,12 +87,22 @@ def test_daily_volumes_uses_latest_real_day_and_nulls_missing():
 def test_load_symbols_validation(tmp_path):
     good = tmp_path / "a.csv"; good.write_text("ticker,broker_name,asset_class\nAAA,AAA,stock\nBBB,BBB,stock\n")
     assert scan.load_symbols(good) == ["AAA", "BBB"]
+    assert scan.load_symbol_records(good) == [
+        {"ticker": "AAA", "broker_name": "AAA", "asset_class": "stock"},
+        {"ticker": "BBB", "broker_name": "BBB", "asset_class": "stock"},
+    ]
     dup = tmp_path / "d.csv"; dup.write_text("ticker,broker_name,asset_class\nAAA,A,stock\nAAA,A,stock\n")
     with pytest.raises(ValueError, match="duplicate"):
         scan.load_symbols(dup)
     bad = tmp_path / "b.csv"; bad.write_text("name\nAAA\n")
     with pytest.raises(ValueError, match="ticker"):
         scan.load_symbols(bad)
+    incomplete = tmp_path / "c.csv"; incomplete.write_text("ticker,broker_name,asset_class\nAAA,,stock\n")
+    with pytest.raises(ValueError, match="empty"):
+        scan.load_symbol_records(incomplete)
+    invalid_class = tmp_path / "e.csv"; invalid_class.write_text("ticker,broker_name,asset_class\nAAA,AAA,other\n")
+    with pytest.raises(ValueError, match="unsupported"):
+        scan.load_symbol_records(invalid_class)
 
 
 def test_real_symbols_csv_is_consistent():
@@ -111,6 +121,8 @@ def test_sql_functions_are_locked_down_and_workflow_has_guards():
     sql = (ROOT / "supabase" / "functions.sql").read_text()
     assert "revoke all on function public.apply_scan" in sql and "revoke all on function public.apply_prices" in sql
     assert "to service_role" in sql
+    assert "public.sync_symbols(jsonb)" in sql
+    assert "in_universe" in sql
     wf = (ROOT / ".github" / "workflows" / "scan.yml").read_text()
     for needle in ["workflow_dispatch", "timeout-minutes", "concurrency:", "permissions:", "contents: read"]:
         assert needle in wf

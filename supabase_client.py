@@ -75,7 +75,20 @@ class SupabaseClient:
         """Call a database function (see supabase/functions.sql)."""
         return self._request("POST", f"/rpc/{name}", body=payload).json()
 
+    def sync_symbols(self, rows: list[dict]) -> int:
+        """Synchronize the CSV universe in one atomic database operation.
+
+        Missing tickers are marked out of the universe. Rows and history are
+        retained, and manual active=false pauses are never overridden.
+        """
+        if not rows:
+            raise ValueError("Refusing to synchronize an empty symbol universe")
+        return self.rpc("sync_symbols", {"payload": rows})
+
     def inactive_tickers(self) -> set[str]:
-        """Tickers switched off in the database (symbols.active = false)."""
-        resp = self._request("GET", "/symbols", params={"select": "ticker", "active": "eq.false"})
+        """Tickers manually paused or no longer present in symbols.csv."""
+        resp = self._request(
+            "GET", "/symbols",
+            params={"select": "ticker", "or": "(active.eq.false,in_universe.eq.false)"},
+        )
         return {row["ticker"] for row in resp.json()}

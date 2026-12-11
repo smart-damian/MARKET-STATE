@@ -8,10 +8,11 @@
 -- 1) symbols: one row per ticker. This is the table your apps read. -----------
 create table if not exists public.symbols (
   ticker        text primary key,              -- Yahoo symbol, e.g. GC=F
-  broker_name   text not null,                 -- broker name, e.g. XAUUSD (editable)
+  broker_name   text not null,                 -- broker name, synchronized from symbols.csv
   asset_class   text not null
                 check (asset_class in ('crypto','forex','metal','energy','index','stock')),
-  active        boolean not null default true, -- false = stop scanning, keep the row
+  active        boolean not null default true, -- false = manually pause scanning
+  in_universe   boolean not null default true, -- synchronized from symbols.csv; false = removed from universe
 
   -- Written by the 5m run only. volume_1d stays NULL where Yahoo has no volume.
   last_price    double precision,
@@ -46,7 +47,11 @@ create table if not exists public.symbols (
   constraint symbols_ticker_broker_key unique (ticker, broker_name)
 );
 
--- 2) levels: high, low and ATR per ticker and timeframe (200 x 6 rows) --------
+-- Existing databases: add the membership flag without changing existing rows.
+alter table public.symbols
+  add column if not exists in_universe boolean not null default true;
+
+-- 2) levels: high, low and ATR per ticker and timeframe (one row per timeframe) --------
 create table if not exists public.levels (
   ticker      text not null,
   broker_name text not null,                   -- filled automatically if omitted

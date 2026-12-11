@@ -71,19 +71,36 @@ def finite(x) -> float | None:
     return x if math.isfinite(x) else None
 
 
-def load_symbols(path: Path) -> list[str]:
-    """Read tickers from symbols.csv (columns: ticker, broker_name, asset_class)."""
+def load_symbol_records(path: Path) -> list[dict[str, str]]:
+    """Read and validate the complete symbol universe from symbols.csv."""
+    allowed_classes = {"crypto", "forex", "metal", "energy", "index", "stock"}
     with open(path, newline="") as fh:
         reader = csv.DictReader(fh)
-        if not reader.fieldnames or "ticker" not in reader.fieldnames:
-            raise ValueError(f"{path} needs a header row with a 'ticker' column")
-        tickers = [(row["ticker"] or "").strip() for row in reader]
-    tickers = [t for t in tickers if t]
+        required = {"ticker", "broker_name", "asset_class"}
+        if not reader.fieldnames or not required.issubset(reader.fieldnames):
+            raise ValueError(
+                f"{path} needs a header row with ticker, broker_name and asset_class columns"
+            )
+        records = []
+        for line, row in enumerate(reader, start=2):
+            record = {key: (row.get(key) or "").strip()
+                      for key in ("ticker", "broker_name", "asset_class")}
+            if not all(record.values()):
+                raise ValueError(f"{path}:{line} has an empty ticker, broker_name or asset_class")
+            if record["asset_class"] not in allowed_classes:
+                raise ValueError(f"{path}:{line} has unsupported asset_class {record['asset_class']!r}")
+            records.append(record)
+    tickers = [row["ticker"] for row in records]
     if len(set(tickers)) != len(tickers):
         raise ValueError(f"{path} contains duplicate tickers")
-    if not tickers:
+    if not records:
         raise ValueError(f"{path} contains no tickers")
-    return tickers
+    return records
+
+
+def load_symbols(path: Path) -> list[str]:
+    """Compatibility helper returning only tickers from the validated CSV."""
+    return [row["ticker"] for row in load_symbol_records(path)]
 
 
 def candle_time(df: pd.DataFrame) -> str | None:
@@ -227,7 +244,8 @@ def main() -> int:
 
     tf = get_timeframe(args.timeframe)
     try:
-        symbols = load_symbols(Path(args.symbols_file))
+        symbol_records = load_symbol_records(Path(args.symbols_file))
+        symbols = [row["ticker"] for row in symbol_records]
     except (OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
@@ -240,12 +258,14 @@ def main() -> int:
             return 2
         try:
             client = SupabaseClient(url, key)
+            synced = client.sync_symbols(symbol_records)
+            print(f"Symbol universe synchronized: {synced} ticker(s) in symbols.csv")
             off = client.inactive_tickers()
         except (ValueError, SupabaseError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 3
         if off:
-            print(f"{len(off)} symbol(s) switched off in the database: not scanned")
+            print(f"{len(off)} symbol(s) excluded (manually paused or absent from symbols.csv)")
             symbols = [s for s in symbols if s not in off]
 
     started = time.time()
@@ -288,7 +308,7 @@ def main() -> int:
         matched = client.rpc("apply_scan", {"tf": tf.name, "payload": state_rows(readings, now_iso)})
         if matched != len(readings):
             print(f"Warning: {len(readings)} states sent but {matched} rows matched in `symbols` "
-                  f"(did you run supabase/seed_symbols.sql?)", file=sys.stderr)
+                  f"(symbol synchronization did not match the submitted ticker list)", file=sys.stderr)
         if tf.name == "5m":   # only the 5m run owns last price + daily volume
             vols = daily_volumes([r.ticker for r in readings])
             client.rpc("apply_prices", {"payload": price_rows(readings, vols, now_iso)})
