@@ -8,7 +8,7 @@
 -- 1) symbols: one row per ticker. This is the table your apps read. -----------
 create table if not exists public.symbols (
   ticker        text primary key,              -- Yahoo symbol, e.g. GC=F
-  broker_name   text not null,                 -- broker name, e.g. XAUUSD (editable)
+  broker_name   text not null,                 -- broker name, synchronized from symbols.csv
   asset_class   text not null
                 check (asset_class in ('crypto','forex','metal','energy','index','stock')),
   active        boolean not null default true, -- false = manually pause scanning
