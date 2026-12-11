@@ -49,8 +49,6 @@ end $$;
 -- A manual active=false pause is never overridden by this synchronization.
 create or replace function public.sync_symbols(payload jsonb)
 returns integer language plpgsql set search_path = public as $sync$
-declare
-  n integer;
 begin
   if jsonb_typeof(payload) is distinct from 'array' then
     raise exception 'symbol payload must be a non-empty JSON array';
@@ -89,8 +87,6 @@ begin
        or public.symbols.asset_class is distinct from excluded.asset_class
        or public.symbols.in_universe is distinct from true;
 
-  get diagnostics n = row_count;
-
   update public.symbols s
      set in_universe = false
    where s.in_universe = true
@@ -100,7 +96,7 @@ begin
         where r.ticker = s.ticker
      );
 
-  return n;
+  return jsonb_array_length(payload);
 end;
 $sync$;
 
