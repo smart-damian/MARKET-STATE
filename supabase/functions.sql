@@ -48,7 +48,7 @@ end $$;
 -- out of universe, but rows and historical levels/events are deliberately retained.
 -- A manual active=false pause is never overridden by this synchronization.
 create or replace function public.sync_symbols(payload jsonb)
-returns integer language plpgsql set search_path = public as $
+returns integer language plpgsql set search_path = public as $sync$
 declare
   n integer;
 begin
@@ -101,7 +101,8 @@ begin
      );
 
   return n;
-end $;
+end;
+$sync$;
 
 -- Only the secret service_role key may call them. Functions are open to everyone
 -- by default, so remove that access explicitly.
